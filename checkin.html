@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check in</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 760px; }
+  #search { width: 100%; font-size: 18px; margin-bottom: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  .name { min-height: 64px; font-size: 17px; font-weight: 600; text-align: left; border-radius: 12px; }
+  .name.done { background: var(--good-bg); color: var(--good); border-color: transparent; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .dialog { background: var(--surface); border-radius: 18px; padding: 24px; width: 100%; max-width: 420px; text-align: center; }
+  .dialog h2 { font-size: 26px; margin: 0 0 18px; }
+  .dialog .row { justify-content: center; }
+  .dialog button { min-width: 140px; min-height: 56px; font-size: 18px; }
+  .success { position: fixed; inset: 0; background: var(--good); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 34px; font-weight: 700; text-align: center; padding: 20px; }
+  .success .tick { font-size: 90px; line-height: 1; }
+</style>
+</head>
+<body>
+<header class="top"><h1>Check in</h1><span class="who" id="when"></span></header>
+<main id="app"><div class="card muted">Loading…</div></main>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+const token = new URLSearchParams(location.search).get("t");
+const app = $("#app");
+let players = [];
+
+function notice(text, isErr = true) {
+  app.replaceChildren(el("div", { class: "card" }, el("div", { class: "msg" + (isErr ? " err" : "") }, text),
+    el("button", { onclick: load }, "Try again")));
+}
+
+async function load() {
+  if (!sb) return notice("Setup needed: open config.js and add your Supabase URL and anon key.");
+  if (!token) return notice("Please scan the QR code your coach is showing.");
+  const { data, error } = await sb.rpc("get_roster", { p_token: token });
+  if (error) return notice("Could not load. Check your connection and try again.");
+  if (!data.ok) return notice(data.message);
+  players = data.players;
+  $("#when").textContent = `${fmtTime(data.session.starts_at)} – ${fmtTime(data.session.ends_at)}`;
+  render("");
+}
+
+function render(filter) {
+  let search = $("#search");
+  if (!search) {
+    search = el("input", { id: "search", type: "search", placeholder: "Find your name…", autocomplete: "off",
+      oninput: (e) => draw(e.target.value) });
+    app.replaceChildren(search, el("div", { class: "grid", id: "grid" }));
+  }
+  draw(filter);
+}
+
+function draw(filter) {
+  const f = filter.trim().toLowerCase();
+  const grid = $("#grid");
+  grid.replaceChildren(...players.filter(p => p.name.toLowerCase().includes(f)).map(p =>
+    el("button", { class: "name" + (p.done ? " done" : ""), disabled: p.done,
+      onclick: () => confirmPlayer(p) }, p.done ? "✓ " + p.name : p.name)));
+}
+
+function confirmPlayer(p) {
+  const ov = el("div", { class: "overlay" }, el("div", { class: "dialog" },
+    el("h2", {}, `Check in as ${p.name}?`),
+    el("div", { class: "row" },
+      el("button", { onclick: () => ov.remove() }, "No"),
+      el("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; ov.remove(); await submit(p); } }, "Yes, that's me"))));
+  document.body.append(ov);
+}
+
+async function submit(p) {
+  const { data, error } = await sb.rpc("check_in", { p_token: token, p_player_id: p.id });
+  if (error || !data) return notice("Could not check in. Check your connection and try again.");
+  if (!data.ok) return notice(data.message);
+  const first = data.name.split(" ")[0];
+  const box = el("div", { class: "success" }, el("div", { class: "tick" }, "✓"),
+    data.already ? `${first}, you were already in` : `Hi ${first}, you're in${data.status === "late" ? " (late)" : ""}`);
+  document.body.append(box);
+  setTimeout(async () => { box.remove(); $("#search") && ($("#search").value = ""); await load(); }, 2200);
+}
+
+load();
+</script>
+</body>
+</html>
