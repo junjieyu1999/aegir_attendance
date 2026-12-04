@@ -36,8 +36,8 @@ async function startStaffPage(needRole, onReady) {
   const allowed = role && (needRole !== "manager" || role === "manager");
   if (!allowed) {
     app.replaceChildren(el("div", { class: "card" },
-      el("p", {}, `${session.user.email} is not allowed on this page.`),
-      el("p", { class: "muted" }, "Ask the club admin to add your email to the staff table."),
+      el("p", {}, `${session.user.email.split("@")[0]} is not allowed on this page.`),
+      el("p", { class: "muted" }, "Ask the club admin to approve your account."),
       el("button", { onclick: async () => { await sb.auth.signOut(); location.reload(); } }, "Sign out")));
     return;
   }
@@ -45,21 +45,24 @@ async function startStaffPage(needRole, onReady) {
 }
 
 function showLogin(app) {
-  const email = el("input", { type: "email", placeholder: "you@example.com", autocomplete: "email", required: true });
+  const email = el("input", { type: "text", placeholder: "Username", autocomplete: "username", autocapitalize: "none", required: true });
+  const pass = el("input", { type: "password", placeholder: "Password", autocomplete: "current-password", required: true });
   const msg = el("div");
-  const btn = el("button", { class: "primary" }, "Email me a login link");
-  btn.addEventListener("click", async () => {
-    if (!email.value.includes("@")) { msg.replaceChildren(el("div", { class: "msg err" }, "Enter your email.")); return; }
+  const btn = el("button", { class: "primary" }, "Sign in");
+  const go = async () => {
+    const user = email.value.trim().toLowerCase();
+    if (!user || !pass.value) { msg.replaceChildren(el("div", { class: "msg err" }, "Enter your username and password.")); return; }
     btn.disabled = true;
-    const { error } = await sb.auth.signInWithOtp({ email: email.value.trim(), options: { emailRedirectTo: location.href.split("#")[0] } });
+    const { error } = await sb.auth.signInWithPassword({ email: user.includes("@") ? user : user + "@aegir-staff.com", password: pass.value });
     btn.disabled = false;
-    msg.replaceChildren(error
-      ? el("div", { class: "msg err" }, "Could not send the link: " + error.message)
-      : el("div", { class: "msg" }, "Check your email and tap the link. It opens this page, signed in."));
-  });
+    if (error) { msg.replaceChildren(el("div", { class: "msg err" }, "Could not sign in: " + error.message)); return; }
+    location.reload();
+  };
+  btn.addEventListener("click", go);
+  pass.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   app.replaceChildren(el("div", { class: "card" },
-    el("h2", {}, "Staff login"), el("p", { class: "muted" }, "Only emails the club has approved can sign in."),
-    el("div", { class: "row" }, email, btn), msg));
+    el("h2", {}, "Staff login"), el("p", { class: "muted" }, "Enter your club username and password."),
+    el("div", { class: "row" }, email, pass, btn), msg));
 }
 
 async function signOut() { await sb.auth.signOut(); location.reload(); }
