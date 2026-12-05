@@ -67,23 +67,41 @@ function draw(filter) {
 }
 
 function confirmPlayer(p) {
+  const year = el("input", { type: "text", inputmode: "numeric", pattern: "[0-9]*", maxlength: "4",
+    placeholder: "Birth year, e.g. 2012", autocomplete: "off", style: "width:100%;font-size:22px;text-align:center;margin-bottom:12px" });
+  const err = el("div");
+  const yes = el("button", { class: "primary" }, "Check in");
   const ov = el("div", { class: "overlay" }, el("div", { class: "dialog" },
     el("h2", {}, `Check in as ${p.name}?`),
-    el("div", { class: "row" },
-      el("button", { onclick: () => ov.remove() }, "No"),
-      el("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; ov.remove(); await submit(p); } }, "Yes, that's me"))));
+    el("p", { class: "muted" }, "Type your birth year to confirm it's you."),
+    year, err,
+    el("div", { class: "row" }, el("button", { onclick: () => ov.remove() }, "Cancel"), yes)));
+  const go = async () => {
+    if (!/^\d{4}$/.test(year.value)) { err.replaceChildren(el("div", { class: "msg err" }, "Type 4 digits, like 2012.")); return; }
+    yes.disabled = true;
+    const r = await submit(p, Number(year.value));
+    if (r === "wrong") { yes.disabled = false; year.value = ""; year.focus(); err.replaceChildren(el("div", { class: "msg err" }, lastMessage)); }
+    else ov.remove();
+  };
+  yes.addEventListener("click", go);
+  year.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   document.body.append(ov);
+  year.focus();
 }
 
-async function submit(p) {
-  const { data, error } = await sb.rpc("check_in", { p_token: token, p_player_id: p.id });
-  if (error || !data) return notice("Could not check in. Check your connection and try again.");
-  if (!data.ok) return notice(data.message);
+let lastMessage = "";
+// Returns "wrong" if the birth year was refused (dialog stays open), otherwise "done".
+async function submit(p, birthYear) {
+  const { data, error } = await sb.rpc("check_in", { p_token: token, p_player_id: p.id, p_birth_year: birthYear });
+  if (error || !data) { notice("Could not check in. Check your connection and try again."); return "done"; }
+  if (!data.ok && data.wrong) { lastMessage = data.message; return "wrong"; }
+  if (!data.ok) { notice(data.message); return "done"; }
   const first = data.name.split(" ")[0];
   const box = el("div", { class: "success" }, el("div", { class: "tick" }, "✓"),
     data.already ? `${first}, you were already in` : `Hi ${first}, you're in${data.status === "late" ? " (late)" : ""}`);
   document.body.append(box);
   setTimeout(async () => { box.remove(); $("#search") && ($("#search").value = ""); await load(); }, 2200);
+  return "done";
 }
 
 load();
